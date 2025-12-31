@@ -1,0 +1,8 @@
+---
+pre-commit:
+  parallel: true
+  commands:
+    format:
+      glob: "*.{swift}"
+      run: swiftformat {staged_files}
+      stage_fixed: true
