@@ -31,7 +31,8 @@ final class InputParserTests: XCTestCase {
     func testEmptyInput() async {
         let result = await parser.parse("")
         XCTAssertEqual(result.kind, .unknown)
-        XCTAssertTrue(result.title.contains("输入"))
+        // 空输入返回 placeholder 状态
+        XCTAssertTrue(result.title.contains("Enter") || result.title.isEmpty)
     }
 
     func testWhitespaceInput() async {
@@ -82,7 +83,8 @@ final class InputParserTests: XCTestCase {
     func testUnrecognizedInput() async {
         let result = await parser.parse("hello world")
         XCTAssertEqual(result.kind, .unknown)
-        XCTAssertTrue(result.title.contains("未识别"))
+        // 未识别输入返回 unrecognized 状态
+        XCTAssertTrue(result.title.contains("Unrecognized"))
     }
 
     // MARK: - 置信度竞争

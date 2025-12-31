@@ -8,7 +8,10 @@
 import Foundation
 
 /// 汇率换算引擎
-/// 支持符号格式（$100）和代码格式（100 USD）
+/// 支持以下格式：
+/// - 符号前置：$100、€50 to USD
+/// - 符号后置：100$、100$ to JPY
+/// - 代码格式：100 USD、100 USD to CNY
 final class CurrencyEngine: Engine, Sendable {
     let kind: ResultKind = .currency
 
@@ -37,8 +40,11 @@ final class CurrencyEngine: Engine, Sendable {
 
     // MARK: - 正则模式
 
-    /// 匹配符号格式：$100 或 $100 to CNY 或 $100 in CNY
-    private static let symbolPattern = #"^([$¥€£])(\d+\.?\d*)\s*(?:(?:in|to)\s+([A-Za-z]{3,5}))?$"#
+    /// 匹配符号前置格式：$100 或 $100 to CNY 或 $100 in CNY
+    private static let symbolPrefixPattern = #"^([$¥€£])(\d+\.?\d*)\s*(?:(?:in|to)\s+([A-Za-z]{3,5}))?$"#
+
+    /// 匹配符号后置格式：100$ 或 100$ to JPY 或 100$ in CNY
+    private static let symbolSuffixPattern = #"^(\d+\.?\d*)([$¥€£])\s*(?:(?:in|to)\s+([A-Za-z]{3,5}))?$"#
 
     /// 匹配代码格式：100 USD 或 100 USD to CNY 或 5 btc in gbp
     private static let codePattern = #"^(\d+\.?\d*)\s*([A-Za-z]{3,5})\s*(?:(?:in|to)\s+([A-Za-z]{3,5}))?$"#
@@ -48,12 +54,17 @@ final class CurrencyEngine: Engine, Sendable {
     func evaluate(_ input: String) async -> CandidateResult? {
         let normalized = input.trimmingCharacters(in: .whitespaces)
 
-        // 尝试匹配符号格式
-        if let parsed = parseSymbolFormat(normalized) {
+        // 尝试匹配符号前置格式：$100
+        if let parsed = parseSymbolPrefixFormat(normalized) {
             return await convert(amount: parsed.amount, base: parsed.base, quote: parsed.quote)
         }
 
-        // 尝试匹配代码格式
+        // 尝试匹配符号后置格式：100$
+        if let parsed = parseSymbolSuffixFormat(normalized) {
+            return await convert(amount: parsed.amount, base: parsed.base, quote: parsed.quote)
+        }
+
+        // 尝试匹配代码格式：100 USD
         if let parsed = parseCodeFormat(normalized) {
             return await convert(amount: parsed.amount, base: parsed.base, quote: parsed.quote)
         }
@@ -70,9 +81,9 @@ final class CurrencyEngine: Engine, Sendable {
         let quote: String
     }
 
-    /// 解析符号格式：$100、$100 to CNY
-    private func parseSymbolFormat(_ input: String) -> ParsedCurrency? {
-        guard let regex = try? NSRegularExpression(pattern: Self.symbolPattern, options: .caseInsensitive) else {
+    /// 解析符号前置格式：$100、$100 to CNY
+    private func parseSymbolPrefixFormat(_ input: String) -> ParsedCurrency? {
+        guard let regex = try? NSRegularExpression(pattern: Self.symbolPrefixPattern, options: .caseInsensitive) else {
             return nil
         }
 
@@ -80,6 +91,41 @@ final class CurrencyEngine: Engine, Sendable {
         guard let match = regex.firstMatch(in: input, range: range),
               let symbolRange = Range(match.range(at: 1), in: input),
               let amountRange = Range(match.range(at: 2), in: input)
+        else {
+            return nil
+        }
+
+        let symbol = input[symbolRange].first!
+        guard let base = Self.symbolToCode[symbol],
+              let amount = Double(input[amountRange])
+        else {
+            return nil
+        }
+
+        // 解析目标货币（可选）
+        var quote = Self.defaultTarget
+        if match.range(at: 3).location != NSNotFound,
+           let quoteRange = Range(match.range(at: 3), in: input)
+        {
+            let quoteCode = String(input[quoteRange]).uppercased()
+            if Self.supportedCodes.contains(quoteCode) {
+                quote = quoteCode
+            }
+        }
+
+        return ParsedCurrency(amount: amount, base: base, quote: quote)
+    }
+
+    /// 解析符号后置格式：100$、100$ to JPY
+    private func parseSymbolSuffixFormat(_ input: String) -> ParsedCurrency? {
+        guard let regex = try? NSRegularExpression(pattern: Self.symbolSuffixPattern, options: .caseInsensitive) else {
+            return nil
+        }
+
+        let range = NSRange(input.startIndex..., in: input)
+        guard let match = regex.firstMatch(in: input, range: range),
+              let amountRange = Range(match.range(at: 1), in: input),
+              let symbolRange = Range(match.range(at: 2), in: input)
         else {
             return nil
         }

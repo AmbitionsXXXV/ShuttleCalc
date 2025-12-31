@@ -53,6 +53,40 @@ final class CurrencyEngineTests: XCTestCase {
         XCTAssertEqual(result?.viewState.sourceLabel, "GBP")
     }
 
+    // MARK: - 符号后置格式
+
+    func testDollarSuffixToCNY() async {
+        let result = await engine.evaluate("100$")
+        XCTAssertNotNil(result)
+        XCTAssertEqual(result?.kind, .currency)
+        XCTAssertEqual(result?.viewState.sourceLabel, "USD")
+        XCTAssertEqual(result?.viewState.targetLabel, "CNY")
+    }
+
+    func testDollarSuffixToJPY() async {
+        let result = await engine.evaluate("100$ to JPY")
+        XCTAssertNotNil(result)
+        XCTAssertEqual(result?.kind, .currency)
+        XCTAssertEqual(result?.viewState.sourceLabel, "USD")
+        XCTAssertEqual(result?.viewState.targetLabel, "JPY")
+    }
+
+    func testEuroSuffixToUSD() async {
+        let result = await engine.evaluate("50€ to USD")
+        XCTAssertNotNil(result)
+        XCTAssertEqual(result?.kind, .currency)
+        XCTAssertEqual(result?.viewState.sourceLabel, "EUR")
+        XCTAssertEqual(result?.viewState.targetLabel, "USD")
+    }
+
+    func testDecimalAmountSuffix() async {
+        let result = await engine.evaluate("99.99$ to EUR")
+        XCTAssertNotNil(result)
+        XCTAssertEqual(result?.kind, .currency)
+        XCTAssertEqual(result?.viewState.sourceLabel, "USD")
+        XCTAssertEqual(result?.viewState.targetLabel, "EUR")
+    }
+
     // MARK: - 代码格式
 
     func testUSDToCNY() async {

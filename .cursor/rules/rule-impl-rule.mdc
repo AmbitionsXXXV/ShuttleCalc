@@ -1,0 +1,11 @@
+---
+alwaysApply: true
+---
+
+Before implementing any calculation rule, it's necessary to consider whether it meets the following criteria:
+
+What's 3% of $123? In £? Invested at 7% after 3 years? No more guessing!
+
+Raycast solves your complex math expressions and supports time zones, unit conversions, dates, and currency – including crypto. The best thing is, it understands your natural language!
+
+Then, the English version takes precedence, meaning the final calculation result is in English first.

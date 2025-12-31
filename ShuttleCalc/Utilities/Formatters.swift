@@ -2,7 +2,8 @@
 //  Formatters.swift
 //  ShuttleCalc
 //
-//  格式化工具
+//  格式化工具集
+//  提供时间、日期、货币、数字的格式化方法
 //
 
 import Foundation
@@ -11,14 +12,81 @@ import Foundation
 enum Formatters {
     // MARK: - 时间格式化
 
-    /// 时间格式化器（HH:mm）
+    /// 格式化时间为 24 小时制 (HH:mm)
+    /// - Parameters:
+    ///   - date: 日期
+    ///   - timeZone: 时区
+    /// - Returns: 格式化后的时间字符串
+    static func formatTime24(_ date: Date, in timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        formatter.timeZone = timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter.string(from: date)
+    }
+
+    /// 格式化时间为 12 小时制 (h:mm a)
+    /// - Parameters:
+    ///   - date: 日期
+    ///   - timeZone: 时区
+    /// - Returns: 格式化后的时间字符串
+    static func formatTime12(_ date: Date, in timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "h:mm a"
+        formatter.timeZone = timeZone
+        formatter.locale = Locale(identifier: "en_US")
+        return formatter.string(from: date)
+    }
+
+    /// 格式化短日期 - 中文 (M月d日)
+    /// - Parameters:
+    ///   - date: 日期
+    ///   - timeZone: 时区
+    /// - Returns: 格式化后的日期字符串
+    static func formatShortDate(_ date: Date, in timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M月d日"
+        formatter.timeZone = timeZone
+        formatter.locale = Locale(identifier: "zh_CN")
+        return formatter.string(from: date)
+    }
+
+    /// 格式化短日期 - 英文 (MMM d)
+    /// - Parameters:
+    ///   - date: 日期
+    ///   - timeZone: 时区
+    /// - Returns: 格式化后的日期字符串
+    static func formatShortDateEN(_ date: Date, in timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d"
+        formatter.timeZone = timeZone
+        formatter.locale = Locale(identifier: "en_US")
+        return formatter.string(from: date)
+    }
+
+    /// 格式化完整日期时间
+    /// - Parameters:
+    ///   - date: 日期
+    ///   - timeZone: 时区
+    /// - Returns: 格式化后的日期时间字符串
+    static func formatFullDateTime(_ date: Date, in timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M月d日 HH:mm"
+        formatter.timeZone = timeZone
+        formatter.locale = Locale(identifier: "zh_CN")
+        return formatter.string(from: date)
+    }
+
+    // MARK: - 向后兼容的 DateFormatter（用于需要特定格式的场景）
+
+    /// 时间格式化器（HH:mm）- 向后兼容
     static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
         return formatter
     }()
 
-    /// 时间格式化器（h:mm a）
+    /// 时间格式化器（h:mm a）- 向后兼容
     static let time12Formatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "h:mm a"
@@ -26,7 +94,7 @@ enum Formatters {
         return formatter
     }()
 
-    /// 日期格式化器（M月d日）
+    /// 日期格式化器（M月d日）- 向后兼容
     static let shortDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "M月d日"
@@ -34,7 +102,7 @@ enum Formatters {
         return formatter
     }()
 
-    /// 完整日期时间格式化器
+    /// 完整日期时间格式化器 - 向后兼容
     static let fullDateTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "M月d日 HH:mm"
@@ -53,9 +121,7 @@ enum Formatters {
         in timeZone: TimeZone,
         referenceDate: Date? = nil,
     ) -> (time: String, crossDay: Bool, dateInfo: String?) {
-        let formatter = timeFormatter
-        formatter.timeZone = timeZone
-        let timeStr = formatter.string(from: date)
+        let timeStr = formatTime24(date, in: timeZone)
 
         // 检查是否跨天
         var crossDay = false
@@ -71,8 +137,7 @@ enum Formatters {
 
             if sourceDay != targetDay {
                 crossDay = true
-                shortDateFormatter.timeZone = timeZone
-                dateInfo = shortDateFormatter.string(from: date)
+                dateInfo = formatShortDate(date, in: timeZone)
             }
         }
 
@@ -90,11 +155,6 @@ enum Formatters {
         "JPY": "¥",
     ]
 
-    /// 格式化货币金额
-    /// - Parameters:
-    ///   - amount: 金额
-    ///   - currency: 货币代码
-    /// - Returns: 格式化后的金额字符串
     /// 格式化货币金额
     /// - Parameters:
     ///   - amount: 金额
