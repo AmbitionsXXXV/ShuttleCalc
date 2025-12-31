@@ -110,6 +110,7 @@ struct MainView: View {
         //
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: vm.showResult)
         .animation(.easeInOut(duration: 0.2), value: vm.inputText.isEmpty)
+        .preferredColorScheme(ThemeManager.shared.currentTheme.colorScheme)
     }
 
     // MARK: - Main Content
@@ -212,10 +213,47 @@ struct MainView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+
+            // Theme toggle button
+            themeToggleButton
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
         .padding(.bottom, 8)
+    }
+
+    // MARK: - Theme Toggle Button
+
+    /// Menu to select between light/dark/system themes with liquid glass effect.
+    private var themeToggleButton: some View {
+        Menu {
+            ForEach(AppTheme.allCases, id: \.self) { theme in
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        ThemeManager.shared.setTheme(theme)
+                    }
+                } label: {
+                    Label {
+                        Text(theme.displayName)
+                    } icon: {
+                        Image(systemName: theme.iconName)
+                    }
+                    if ThemeManager.shared.currentTheme == theme {
+                        Image(systemName: "checkmark")
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: ThemeManager.shared.currentTheme.iconName)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: 40, height: 40)
+                .clipShape(Circle())
+                .glassEffect(.regular.interactive(), in: .circle)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .accessibilityLabel("Select theme")
+        .accessibilityHint("Current theme: \(ThemeManager.shared.currentTheme.displayName)")
     }
 
     // MARK: - Empty State
