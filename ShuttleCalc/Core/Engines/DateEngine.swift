@@ -135,6 +135,16 @@ final class DateEngine: Engine, Sendable {
             return result
         }
 
+        // 8. 尝试匹配时间单位转换 (e.g., "145 mins to timespan", "90 minutes")
+        if let result = parseTimespan(normalized) {
+            return result
+        }
+
+        // 9. 尝试匹配 "days until <date>" (e.g., "days until 31 Mar", "days to March 31")
+        if let result = parseDaysUntil(normalized) {
+            return result
+        }
+
         return nil
     }
 
@@ -578,6 +588,233 @@ final class DateEngine: Engine, Sendable {
         }
 
         return nil
+    }
+
+    // MARK: - 时间跨度解析
+
+    /// 解析时间单位到可读时间跨度
+    /// 支持格式：
+    /// - "145 mins" / "145 minutes" / "145 min"
+    /// - "145 mins to timespan" / "145 mins as timespan"
+    /// - "90 hours" / "7200 seconds" / "2 days"
+    /// - "1.5 hours" (支持小数)
+    private func parseTimespan(_ input: String) -> CandidateResult? {
+        // 匹配模式: <number> <unit> [to/as timespan]
+        let pattern = /^(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)(?:\s+(?:to|as|in)\s+timespan)?$/
+
+        guard let match = try? pattern.wholeMatch(in: input) else {
+            return nil
+        }
+
+        guard let value = Double(match.1) else {
+            return nil
+        }
+
+        let unitStr = String(match.2).lowercased()
+
+        // 将所有单位转换为秒
+        let totalSeconds: Double
+        let sourceUnit: String
+
+        switch unitStr {
+        case "seconds", "second", "secs", "sec", "s":
+            totalSeconds = value
+            sourceUnit = value == 1 ? "second" : "seconds"
+        case "minutes", "minute", "mins", "min", "m":
+            totalSeconds = value * 60
+            sourceUnit = value == 1 ? "minute" : "minutes"
+        case "hours", "hour", "hrs", "hr", "h":
+            totalSeconds = value * 3600
+            sourceUnit = value == 1 ? "hour" : "hours"
+        case "days", "day", "d":
+            totalSeconds = value * 86400
+            sourceUnit = value == 1 ? "day" : "days"
+        default:
+            return nil
+        }
+
+        // 格式化时间跨度
+        let result = formatTimespan(totalSeconds)
+        let inputDescription = formatNumber(value) + " " + sourceUnit
+
+        return .date(
+            result: result,
+            dateDescription: inputDescription,
+            fullDate: "Duration: \(result)",
+            confidence: 0.85,
+        )
+    }
+
+    /// 将秒数格式化为人类可读的时间跨度
+    private func formatTimespan(_ totalSeconds: Double) -> String {
+        let absSeconds = abs(totalSeconds)
+
+        if absSeconds < 60 {
+            // 小于 1 分钟：显示秒
+            let secs = Int(absSeconds)
+            return "\(secs)s"
+        } else if absSeconds < 3600 {
+            // 小于 1 小时：显示分钟和秒
+            let mins = Int(absSeconds) / 60
+            let secs = Int(absSeconds) % 60
+            if secs == 0 {
+                return "\(mins)m"
+            }
+            return "\(mins)m \(secs)s"
+        } else if absSeconds < 86400 {
+            // 小于 1 天：显示小时和分钟
+            let hours = Int(absSeconds) / 3600
+            let mins = (Int(absSeconds) % 3600) / 60
+            if mins == 0 {
+                return "\(hours)h"
+            }
+            return "\(hours)h \(mins)m"
+        } else {
+            // 1 天或更多：显示天、小时和分钟
+            let days = Int(absSeconds) / 86400
+            let hours = (Int(absSeconds) % 86400) / 3600
+            let mins = (Int(absSeconds) % 3600) / 60
+            var result = "\(days)d"
+            if hours > 0 {
+                result += " \(hours)h"
+            }
+            if mins > 0 {
+                result += " \(mins)m"
+            }
+            return result
+        }
+    }
+
+    /// 格式化数字：整数去掉小数点，小数保留精度
+    private func formatNumber(_ value: Double) -> String {
+        if value.truncatingRemainder(dividingBy: 1) == 0 {
+            return String(Int(value))
+        }
+        return String(format: "%.2g", value)
+    }
+
+    // MARK: - 日期差计算
+
+    /// 月份名称到数字的映射
+    private static let monthMap: [String: Int] = [
+        // Full names
+        "january": 1, "february": 2, "march": 3, "april": 4,
+        "may": 5, "june": 6, "july": 7, "august": 8,
+        "september": 9, "october": 10, "november": 11, "december": 12,
+        // Abbreviated names
+        "jan": 1, "feb": 2, "mar": 3, "apr": 4,
+        "jun": 6, "jul": 7, "aug": 8,
+        "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+        // 中文月份
+        "一月": 1, "二月": 2, "三月": 3, "四月": 4,
+        "五月": 5, "六月": 6, "七月": 7, "八月": 8,
+        "九月": 9, "十月": 10, "十一月": 11, "十二月": 12,
+    ]
+
+    /// 解析 "days until <date>" 格式
+    /// 支持格式：
+    /// - "days until 31 Mar" / "days until 31 March"
+    /// - "days to March 31" / "days to mar 31"
+    /// - "days until 31/3" / "days until 3/31"
+    /// - "days left until 31 Mar"
+    /// - "X天后是几号" 变体支持
+    private func parseDaysUntil(_ input: String) -> CandidateResult? {
+        // 尝试多种模式
+
+        // Pattern 1: "days until/to <day> <month>" (e.g., "days until 31 Mar")
+        let pattern1 = /^days?\s+(?:left\s+)?(?:until|to|till)\s+(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)$/
+
+        // Pattern 2: "days until/to <month> <day>" (e.g., "days to March 31")
+        let pattern2 = /^days?\s+(?:left\s+)?(?:until|to|till)\s+([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?$/
+
+        // Pattern 3: "days until/to <day>/<month>" or "<month>/<day>" (e.g., "days until 31/3" or "3/31")
+        let pattern3 = /^days?\s+(?:left\s+)?(?:until|to|till)\s+(\d{1,2})\/(\d{1,2})$/
+
+        var day: Int?
+        var month: Int?
+
+        // Try pattern 1: "31 Mar"
+        if let match = try? pattern1.wholeMatch(in: input) {
+            day = Int(match.1)
+            month = Self.monthMap[String(match.2)]
+        }
+
+        // Try pattern 2: "March 31"
+        if day == nil, let match = try? pattern2.wholeMatch(in: input) {
+            month = Self.monthMap[String(match.1)]
+            day = Int(match.2)
+        }
+
+        // Try pattern 3: "31/3" or "3/31"
+        if day == nil, let match = try? pattern3.wholeMatch(in: input) {
+            let num1 = Int(match.1) ?? 0
+            let num2 = Int(match.2) ?? 0
+
+            // Heuristic: if first number > 12, it's the day; otherwise use day/month format
+            if num1 > 12 {
+                day = num1
+                month = num2
+            } else if num2 > 12 {
+                month = num1
+                day = num2
+            } else {
+                // Assume day/month format (European style)
+                day = num1
+                month = num2
+            }
+        }
+
+        // Validate day and month
+        guard let validDay = day, let validMonth = month,
+              validDay >= 1, validDay <= 31,
+              validMonth >= 1, validMonth <= 12
+        else {
+            return nil
+        }
+
+        // Calculate the target date
+        let calendar = Calendar.current
+        let now = Date()
+        let currentYear = calendar.component(.year, from: now)
+
+        // Try this year first, then next year if the date has passed
+        var components = DateComponents()
+        components.year = currentYear
+        components.month = validMonth
+        components.day = validDay
+
+        guard var targetDate = calendar.date(from: components) else {
+            return nil
+        }
+
+        // If the date is in the past, use next year
+        if targetDate < now {
+            components.year = currentYear + 1
+            guard let nextYearDate = calendar.date(from: components) else {
+                return nil
+            }
+            targetDate = nextYearDate
+        }
+
+        // Calculate days difference
+        let startOfToday = calendar.startOfDay(for: now)
+        let startOfTarget = calendar.startOfDay(for: targetDate)
+
+        guard let daysDiff = calendar.dateComponents([.day], from: startOfToday, to: startOfTarget).day else {
+            return nil
+        }
+
+        // Format result
+        let daysText = daysDiff == 1 ? "1 day" : "\(daysDiff) days"
+        let targetDateFormatted = formatDate(targetDate, style: .medium)
+        let fullDateFormatted = formatFullDate(targetDate)
+
+        return .date(
+            result: daysText,
+            dateDescription: "until \(targetDateFormatted)",
+            fullDate: fullDateFormatted,
+            confidence: 0.9,
+        )
     }
 
     // MARK: - 格式化方法
